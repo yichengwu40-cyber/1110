@@ -54,10 +54,10 @@
 
     <!-- Main 內容區域 -->
     <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 grid grid-cols-1 lg:grid-cols-12 gap-8">
-        
+
         <!-- 左側面板：燈光控制、排程測試與預估消耗試算 -->
         <div class="lg:col-span-7 space-y-8">
-            
+
             <!-- 燈光與控制面板 -->
             <section class="glass-card p-6 shadow-glow-panel">
                 <div class="flex items-center justify-between mb-6">
@@ -75,7 +75,8 @@
                     <div>
                         <label class="block text-xs font-cyber text-slate-300 mb-2">手動 RGB 顏色與亮度微調</label>
                         <div class="flex items-center space-x-4">
-                            <input type="color" id="main-color-picker" value="#ff6400" oninput="onColorPickerChange(this.value)" class="w-14 h-12 bg-slate-900 border border-slate-700 rounded-xl cursor-pointer p-1">
+                            <!-- 預設 #ffb464 = RGB(255,180,100)，與 ESP32 預設顏色一致 -->
+                            <input type="color" id="main-color-picker" value="#ffb464" oninput="onColorPickerChange(this.value)" class="w-14 h-12 bg-slate-900 border border-slate-700 rounded-xl cursor-pointer p-1">
                             <div class="flex-1">
                                 <div class="flex justify-between text-xs text-slate-400 mb-1">
                                     <span>手動基準亮度</span>
@@ -120,38 +121,35 @@
                 </div>
             </section>
 
-            <!-- ⚡ 新增：10分鐘、30分鐘、1小時 預估消耗與電費試算面板 -->
+            <!-- 10分鐘、30分鐘、1小時 預估消耗與電費試算面板 -->
             <section class="glass-card p-6 shadow-glow-panel border-emerald-500/30">
                 <h2 class="font-cyber font-bold text-lg text-emerald-400 mb-4 flex items-center space-x-2">
                     <i data-lucide="calculator" class="w-5 h-5"></i>
                     <span>不同時段預估用電與電費試算 (4.5元/度)</span>
                 </h2>
                 <div class="grid grid-cols-3 gap-3 text-center">
-                    <!-- 10分鐘 -->
                     <div class="bg-slate-900/60 p-3 rounded-xl border border-slate-800">
                         <span class="text-[11px] text-slate-400 block mb-1">⏱️ 10 分鐘</span>
                         <span id="est-10m-kwh" class="font-cyber font-bold text-sm text-emerald-400 block">0.0000 kWh</span>
                         <span id="est-10m-cost" class="text-xs text-yellow-400 font-bold">$0.00 NTD</span>
                     </div>
-                    <!-- 30分鐘 -->
                     <div class="bg-slate-900/60 p-3 rounded-xl border border-slate-800">
                         <span class="text-[11px] text-slate-400 block mb-1">⏱️ 30 分鐘</span>
                         <span id="est-30m-kwh" class="font-cyber font-bold text-sm text-emerald-400 block">0.0000 kWh</span>
                         <span id="est-30m-cost" class="text-xs text-yellow-400 font-bold">$0.00 NTD</span>
                     </div>
-                    <!-- 1小時 -->
                     <div class="bg-slate-900/60 p-3 rounded-xl border border-slate-800">
                         <span class="text-[11px] text-slate-400 block mb-1">⏱️ 1 小時</span>
                         <span id="est-1h-kwh" class="font-cyber font-bold text-sm text-emerald-400 block">0.0000 kWh</span>
                         <span id="est-1h-cost" class="text-xs text-yellow-400 font-bold">$0.00 NTD</span>
                     </div>
                 </div>
+                <p class="text-[11px] text-slate-500 mt-3">功率 = 1.8W × 網頁亮度 × 環境反向係數 × 旋鈕係數（未連線時環境與旋鈕係數視為 100%）</p>
             </section>
         </div>
 
         <!-- 右側面板：即時功率、感測器狀態與 Log -->
         <div class="lg:col-span-5 space-y-8">
-            <!-- 即時功率與總累積面板 -->
             <section class="glass-card p-6 shadow-glow-panel border-cyan-500/30">
                 <h2 class="font-cyber font-bold text-lg text-cyan-400 mb-4 flex items-center space-x-2">
                     <i data-lucide="zap" class="w-5 h-5"></i>
@@ -180,8 +178,16 @@
                         <span id="ldr-val" class="font-cyber font-bold text-yellow-400">0</span>
                     </div>
                     <div class="bg-slate-900/60 p-3 rounded-xl border border-slate-800 flex justify-between items-center">
+                        <span class="text-xs text-slate-300">可變電阻 POT (GPIO34)</span>
+                        <span id="pot-val" class="font-cyber font-bold text-yellow-400">0</span>
+                    </div>
+                    <div class="bg-slate-900/60 p-3 rounded-xl border border-slate-800 flex justify-between items-center">
                         <span class="text-xs text-slate-300">環境狀態（LDR 反向調光）</span>
-                        <span id="ldr-status" class="text-xs font-bold text-emerald-400">偵測中...</span>
+                        <span id="ldr-status" class="text-xs font-bold text-emerald-400">尚未連線</span>
+                    </div>
+                    <div class="bg-slate-900/60 p-3 rounded-xl border border-slate-800 flex justify-between items-center">
+                        <span class="text-xs text-slate-300">燈具實際輸出亮度</span>
+                        <span id="final-ratio" class="font-cyber font-bold text-emerald-400">100%</span>
                     </div>
                 </div>
             </section>
@@ -200,38 +206,52 @@
         const DATA    = "12345678-1234-1234-1234-000000000020";
         const COMMAND = "12345678-1234-1234-1234-000000000030";
 
+        const MAX_POWER_W = 1.8;   // 最大亮度時的假設功率
+        const PRICE_PER_KWH = 4.5; // 電價 (NTD/度)
+
         let bleDevice, bleServer, commandChar, dataChar;
         let isScheduleMode = false;
         let isManualTestTime = false;
-        let simulatedTotalMinutes = 480; 
+        let simulatedTotalMinutes = 480;
         let accumulatedKWh = 0;
         let lastUpdateTime = Date.now();
         let currentBrightnessPct = 100;
 
+        // 來自 ESP32 的感測值（未連線時係數視為 1.0）
+        let ldrValue = null;
+        let potValue = null;
+
+        // 排程：只在時段改變時才送出指令
+        let lastAppliedSlot = null;
+
+        // 排程表（start > end 代表跨日，例如 23:00 ~ 06:00）
         const scheduleTable = [
-            { start: 6,  end: 8,  r: 255, g: 180, b: 100, bright: 60, name: "溫暖晨光 (06:00~08:00)" },
+            { start: 6,  end: 8,  r: 255, g: 180, b: 100, bright: 60,  name: "溫暖晨光 (06:00~08:00)" },
             { start: 8,  end: 12, r: 220, g: 240, b: 255, bright: 100, name: "清爽白光 (08:00~12:00)" },
             { start: 12, end: 16, r: 255, g: 255, b: 255, bright: 100, name: "明亮日光 (12:00~16:00)" },
-            { start: 16, end: 18, r: 255, g: 200, b: 120, bright: 70, name: "黃色暖光 (16:00~18:00)" },
-            { start: 18, end: 21, r: 255, g: 130, b: 50,  bright: 40, name: "橘黃色光 (18:00~21:00)" },
-            { start: 21, end: 23, r: 180, g: 50,  b: 10,  bright: 20, name: "暖橘紅光 (21:00~23:00)" },
-            { start: 23, end: 24, r: 80,  g: 10,  b: 0,   bright: 5,  name: "微弱夜間 (23:00~06:00)" },
-            { start: 0,  end: 6,  r: 80,  g: 10,  b: 0,   bright: 5,  name: "微弱夜間 (23:00~06:00)" }
+            { start: 16, end: 18, r: 255, g: 200, b: 120, bright: 70,  name: "黃色暖光 (16:00~18:00)" },
+            { start: 18, end: 21, r: 255, g: 130, b: 50,  bright: 40,  name: "橘黃色光 (18:00~21:00)" },
+            { start: 21, end: 23, r: 180, g: 50,  b: 10,  bright: 20,  name: "暖橘紅光 (21:00~23:00)" },
+            { start: 23, end: 6,  r: 80,  g: 10,  b: 0,   bright: 5,   name: "微弱夜間 (23:00~06:00)" }
         ];
 
         lucide.createIcons();
 
+        const pad2 = (n) => String(n).padStart(2, '0');
+
         function appendLog(msg) {
             const logBox = document.getElementById('serial-log');
-            logBox.innerHTML += `<div>[${new Date().toLocaleTimeString()}] ${msg}</div>`;
+            const line = document.createElement('div');
+            line.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+            logBox.appendChild(line);
+            while (logBox.children.length > 100) logBox.removeChild(logBox.firstChild);
             logBox.scrollTop = logBox.scrollHeight;
         }
 
+        // ===== BLE 連線 =====
         async function toggleConnection() {
             if (bleDevice && bleDevice.gatt.connected) {
-                bleDevice.gatt.disconnect();
-                document.getElementById('connect-btn').textContent = "連線 ESP32 BLE";
-                appendLog("已中斷連線");
+                bleDevice.gatt.disconnect(); // 會觸發 gattserverdisconnected
                 return;
             }
             try {
@@ -239,159 +259,243 @@
                     filters: [{ name: "41204328" }],
                     optionalServices: [SERVICE]
                 });
+                bleDevice.addEventListener("gattserverdisconnected", onDisconnected);
                 bleServer = await bleDevice.gatt.connect();
-                let service = await bleServer.getPrimaryService(SERVICE);
+                const service = await bleServer.getPrimaryService(SERVICE);
                 dataChar = await service.getCharacteristic(DATA);
                 await dataChar.startNotifications();
-                dataChar.addEventListener("characteristicvaluechanged", (e) => {
-                    let text = new TextDecoder().decode(e.target.value);
-                    try {
-                        let json = JSON.parse(text);
-                        if(json.l !== undefined) {
-                            document.getElementById('ldr-val').textContent = json.l;
-                            if (json.l > 3000) {
-                                document.getElementById('ldr-status').textContent = "光線極亮 ➔ 燈光自動微暗";
-                            } else if (json.l < 1000) {
-                                document.getElementById('ldr-status').textContent = "光線昏暗 ➔ 自動補光加亮";
-                            } else {
-                                document.getElementById('ldr-status').textContent = "光線適中 ➔ 智慧穩定調光";
-                            }
-                        }
-                    } catch(err) {}
-                });
+                dataChar.addEventListener("characteristicvaluechanged", onSensorData);
                 commandChar = await service.getCharacteristic(COMMAND);
+
                 document.getElementById('connect-btn').textContent = "已連線 BLE";
                 appendLog("BLE 藍牙連線成功！");
-            } catch(e) {
+                syncStateToDevice();
+            } catch (e) {
                 appendLog("連線失敗: " + e.message);
             }
         }
 
-        async function sendCmd(cmd) {
-            if (commandChar) {
-                await commandChar.writeValue(new TextEncoder().encode(cmd));
+        function onDisconnected() {
+            commandChar = null;
+            dataChar = null;
+            pendingCmds.clear();
+            ldrValue = null;
+            potValue = null;
+            lastAppliedSlot = null;
+            document.getElementById('connect-btn').textContent = "連線 ESP32 BLE";
+            document.getElementById('ldr-status').textContent = "尚未連線";
+            appendLog("已中斷連線");
+        }
+
+        // 連線後把網頁目前狀態同步給 ESP32，避免兩邊預設值不一致
+        function syncStateToDevice() {
+            lastAppliedSlot = null;
+            if (isScheduleMode) {
+                applySchedule(getCurrentHour());
+            } else {
+                const rgb = hexToRgb(document.getElementById('main-color-picker').value);
+                sendCmd(`RGB:${rgb.r},${rgb.g},${rgb.b}`);
+                sendCmd(`BRIGHT:${document.getElementById('bright-slider').value}`);
             }
         }
 
+        function onSensorData(e) {
+            const text = new TextDecoder().decode(e.target.value);
+            try {
+                const json = JSON.parse(text);
+                if (json.l !== undefined) {
+                    ldrValue = json.l;
+                    document.getElementById('ldr-val').textContent = json.l;
+                    const statusEl = document.getElementById('ldr-status');
+                    if (json.l > 3000) {
+                        statusEl.textContent = "光線極亮 ➔ 燈光自動微暗";
+                    } else if (json.l < 1000) {
+                        statusEl.textContent = "光線昏暗 ➔ 自動補光加亮";
+                    } else {
+                        statusEl.textContent = "光線適中 ➔ 智慧穩定調光";
+                    }
+                }
+                if (json.p !== undefined) {
+                    potValue = json.p;
+                    document.getElementById('pot-val').textContent = json.p;
+                }
+            } catch (err) { /* 忽略不完整的封包 */ }
+        }
+
+        // ===== 指令傳送：合併相同類型指令 + 序列化寫入 + 錯誤處理 =====
+        const pendingCmds = new Map(); // key: "RGB" / "BRIGHT"，只保留最新一筆
+        let flushing = false;
+
+        function sendCmd(cmd) {
+            if (!commandChar) return;
+            pendingCmds.set(cmd.split(':')[0], cmd);
+            flushCmds();
+        }
+
+        async function flushCmds() {
+            if (flushing) return;
+            flushing = true;
+            try {
+                while (pendingCmds.size > 0) {
+                    const [key, cmd] = pendingCmds.entries().next().value;
+                    pendingCmds.delete(key);
+                    if (!commandChar) { pendingCmds.clear(); break; }
+                    try {
+                        await commandChar.writeValue(new TextEncoder().encode(cmd));
+                    } catch (err) {
+                        appendLog("指令傳送失敗: " + err.message);
+                    }
+                }
+            } finally {
+                flushing = false;
+            }
+        }
+
+        // ===== 手動控制 =====
         function toggleScheduleMode(enabled) {
             isScheduleMode = enabled;
             if (enabled) {
                 appendLog("已開啟：全日時段智慧自動排程");
+                lastAppliedSlot = null; // 強制重新套用目前時段
+                applySchedule(getCurrentHour());
             } else {
                 appendLog("已切換至：手動控制模式");
                 document.getElementById('schedule-effect-name').textContent = "手動控制模式";
+                // 回到手動值
+                const rgb = hexToRgb(document.getElementById('main-color-picker').value);
+                sendCmd(`RGB:${rgb.r},${rgb.g},${rgb.b}`);
+                onBrightnessChange(document.getElementById('bright-slider').value, true);
             }
         }
 
         function onColorPickerChange(hex) {
             if (isScheduleMode) return;
-            let rgb = hexToRgb(hex);
+            const rgb = hexToRgb(hex);
             sendCmd(`RGB:${rgb.r},${rgb.g},${rgb.b}`);
         }
 
-        function onBrightnessChange(val) {
-            if (isScheduleMode) return;
+        function onBrightnessChange(val, force) {
+            if (isScheduleMode && !force) return;
+            val = parseInt(val);
             currentBrightnessPct = Math.round((val / 255) * 100);
             document.getElementById('bright-val-text').textContent = `${currentBrightnessPct}% (${val})`;
             sendCmd(`BRIGHT:${val}`);
         }
 
         function hexToRgb(hex) {
-            let num = parseInt(hex.replace('#',''), 16);
+            const num = parseInt(hex.replace('#', ''), 16);
             return { r: (num >> 16) & 255, g: (num >> 8) & 255, b: num & 255 };
+        }
+
+        // ===== 時間與排程 =====
+        function getCurrentHour() {
+            return Math.floor(simulatedTotalMinutes / 60);
+        }
+
+        function findSlot(hour) {
+            return scheduleTable.find(s =>
+                s.start <= s.end
+                    ? (hour >= s.start && hour < s.end)
+                    : (hour >= s.start || hour < s.end) // 跨日
+            );
+        }
+
+        // 只有「時段改變」或「force」時才送出 BLE 指令
+        function applySchedule(hour) {
+            const slot = findSlot(hour);
+            if (!slot) return;
+            document.getElementById('schedule-effect-name').textContent = slot.name;
+            currentBrightnessPct = slot.bright;
+            if (slot !== lastAppliedSlot) {
+                lastAppliedSlot = slot;
+                sendCmd(`RGB:${slot.r},${slot.g},${slot.b}`);
+                sendCmd(`BRIGHT:${Math.round(slot.bright * 2.55)}`);
+                appendLog(`[排程] 切換至 ${slot.name}`);
+            }
         }
 
         function onSimTimeChange(val) {
             isManualTestTime = true;
             simulatedTotalMinutes = parseInt(val);
-            updateTimeDisplayAndSchedule();
+            updateClock();
         }
 
         function setTestTime(hour, minute) {
             isManualTestTime = true;
             simulatedTotalMinutes = hour * 60 + minute;
             document.getElementById('time-slider').value = simulatedTotalMinutes;
-            updateTimeDisplayAndSchedule();
-            appendLog(`[測試] 手動快轉至：${String(hour).padStart(2,'0')}:${String(minute).padStart(2,'0')}`);
+            updateClock();
+            appendLog(`[測試] 手動快轉至：${pad2(hour)}:${pad2(minute)}`);
         }
 
         function useRealTime() {
             isManualTestTime = false;
+            updateClock();
             appendLog("[測試] 已恢復為真實系統時間");
         }
 
-        function updateTimeDisplayAndSchedule() {
-            let hours = Math.floor(simulatedTotalMinutes / 60);
-            let minutes = simulatedTotalMinutes % 60;
-            let timeStr = String(hours).padStart(2,'0') + ":" + String(minutes).padStart(2,'0') + ":00";
-            document.getElementById('current-time-display').textContent = timeStr;
-            document.getElementById('sim-time-label').textContent = timeStr.substring(0, 5);
-
-            if (isScheduleMode) {
-                let currentActive = scheduleTable.find(s => hours >= s.start && hours < s.end);
-                if (currentActive) {
-                    document.getElementById('schedule-effect-name').textContent = currentActive.name;
-                    currentBrightnessPct = currentActive.bright;
-                    sendCmd(`RGB:${currentActive.r},${currentActive.g},${currentActive.b}`);
-                    sendCmd(`BRIGHT:${Math.round(currentActive.bright * 2.55)}`);
-                }
+        function updateClock() {
+            let seconds = 0;
+            if (!isManualTestTime) {
+                const now = new Date();
+                simulatedTotalMinutes = now.getHours() * 60 + now.getMinutes();
+                seconds = now.getSeconds();
+                document.getElementById('time-slider').value = simulatedTotalMinutes;
             }
+            const hours = Math.floor(simulatedTotalMinutes / 60);
+            const minutes = simulatedTotalMinutes % 60;
+            document.getElementById('current-time-display').textContent = `${pad2(hours)}:${pad2(minutes)}:${pad2(seconds)}`;
+            document.getElementById('sim-time-label').textContent = `${pad2(hours)}:${pad2(minutes)}`;
+
+            if (isScheduleMode) applySchedule(hours);
+        }
+
+        // ===== 用電計算 =====
+        // 與 ESP32 的算法一致：最終亮度 = 網頁亮度 × 環境反向係數 × 旋鈕係數
+        function getAmbientFactor() {
+            if (ldrValue === null) return 1;
+            return Math.max((4095 - ldrValue) / 4095, 0.05);
+        }
+        function getPotFactor() {
+            if (potValue === null) return 1;
+            return Math.min(Math.max(potValue / 4095, 0), 1);
+        }
+
+        function updatePower() {
+            const webRatio = currentBrightnessPct / 100;
+            const finalRatio = webRatio * getAmbientFactor() * getPotFactor();
+            const currentPowerW = MAX_POWER_W * finalRatio;
+
+            document.getElementById('final-ratio').textContent = `${(finalRatio * 100).toFixed(0)}%`;
+            document.getElementById('power-watt').textContent = currentPowerW.toFixed(2);
+
+            // 公式：(功率W / 1000) * (分鐘數 / 60)
+            const estimates = [
+                { id: 'est-10m', min: 10 },
+                { id: 'est-30m', min: 30 },
+                { id: 'est-1h',  min: 60 }
+            ];
+            for (const { id, min } of estimates) {
+                const kwh = (currentPowerW / 1000) * (min / 60);
+                document.getElementById(`${id}-kwh`).textContent = kwh.toFixed(5) + " kWh";
+                document.getElementById(`${id}-cost`).textContent = `$${(kwh * PRICE_PER_KWH).toFixed(3)} NTD`;
+            }
+
+            // 長期累積電費
+            const nowTime = Date.now();
+            const hoursElapsed = (nowTime - lastUpdateTime) / 3600000;
+            lastUpdateTime = nowTime;
+            accumulatedKWh += (currentPowerW * hoursElapsed) / 1000;
+            document.getElementById('cost-ntd').textContent = `$${(accumulatedKWh * PRICE_PER_KWH).toFixed(2)}`;
         }
 
         setInterval(() => {
-            let hours, minutes, seconds;
-
-            if (!isManualTestTime) {
-                let now = new Date();
-                hours = now.getHours();
-                minutes = now.getMinutes();
-                seconds = now.getSeconds();
-                simulatedTotalMinutes = hours * 60 + minutes;
-                document.getElementById('time-slider').value = simulatedTotalMinutes;
-                document.getElementById('sim-time-label').textContent = String(hours).padStart(2,'0') + ":" + String(minutes).padStart(2,'0');
-                
-                document.getElementById('current-time-display').textContent = 
-                    String(hours).padStart(2,'0') + ":" + String(minutes).padStart(2,'0') + ":" + String(seconds).padStart(2,'0');
-
-                if (isScheduleMode) {
-                    let currentActive = scheduleTable.find(s => hours >= s.start && hours < s.end);
-                    if (currentActive) {
-                        document.getElementById('schedule-effect-name').textContent = currentActive.name;
-                        currentBrightnessPct = currentActive.bright;
-                        sendCmd(`RGB:${currentActive.r},${currentActive.g},${currentActive.b}`);
-                        sendCmd(`BRIGHT:${Math.round(currentActive.bright * 2.55)}`);
-                    }
-                }
-            } else {
-                updateTimeDisplayAndSchedule();
-            }
-
-            // 1. 即時功率計算 (假設最大亮度為 1.8W)
-            let currentPowerW = 1.8 * (currentBrightnessPct / 100);
-            document.getElementById('power-watt').textContent = currentPowerW.toFixed(2);
-
-            // 2. 計算 10分鐘、30分鐘、1小時 的預估用電度數 (kWh) 與電費 (NTD)
-            // 公式：(功率W / 1000) * (分鐘數 / 60)
-            let kwh10m = (currentPowerW / 1000) * (10 / 60);
-            let kwh30m = (currentPowerW / 1000) * (30 / 60);
-            let kwh1h  = (currentPowerW / 1000) * (60 / 60);
-
-            document.getElementById('est-10m-kwh').textContent = kwh10m.toFixed(5) + " kWh";
-            document.getElementById('est-10m-cost').textContent = `$${(kwh10m * 4.5).toFixed(3)} NTD`;
-
-            document.getElementById('est-30m-kwh').textContent = kwh30m.toFixed(5) + " kWh";
-            document.getElementById('est-30m-cost').textContent = `$${(kwh30m * 4.5).toFixed(3)} NTD`;
-
-            document.getElementById('est-1h-kwh').textContent = kwh1h.toFixed(5) + " kWh";
-            document.getElementById('est-1h-cost').textContent = `$${(kwh1h * 4.5).toFixed(3)} NTD`;
-
-            // 3. 長期累積電費計算
-            let nowTime = Date.now();
-            let hoursElapsed = (nowTime - lastUpdateTime) / 3600000;
-            lastUpdateTime = nowTime;
-            accumulatedKWh += (currentPowerW * hoursElapsed) / 1000;
-            document.getElementById('cost-ntd').textContent = `$${(accumulatedKWh * 4.5).toFixed(2)}`;
+            updateClock();
+            updatePower();
         }, 1000);
+
+        updateClock();
+        updatePower();
     </script>
 </body>
 </html>
