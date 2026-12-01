@@ -26,6 +26,19 @@
         .glass-card { background: linear-gradient(135deg, rgba(18, 22, 36, 0.8) 0%, rgba(10, 12, 20, 0.9) 100%); border: 1px solid rgba(0, 243, 255, 0.15); backdrop-filter: blur(12px); border-radius: 1rem; }
         input[type=range] { -webkit-appearance: none; background: #1e293b; border-radius: 8px; height: 8px; }
         input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; height: 22px; width: 22px; border-radius: 50%; background: #00f3ff; cursor: pointer; }
+        input:disabled { cursor: not-allowed !important; }
+        input[type=range]:disabled::-webkit-slider-thumb { background: #475569; cursor: not-allowed; }
+        .locked { opacity: 0.4; transition: opacity .3s; }
+
+        /* 燈泡預覽 */
+        #bulb { width: 96px; height: 96px; border-radius: 50%; transition: background .4s, box-shadow .4s; flex-shrink: 0; }
+
+        /* 一日排程色帶 */
+        #timeline-bar { position: relative; height: 44px; border-radius: 10px; overflow: hidden; background: #0b0d14; border: 1px solid #1e293b; }
+        .tl-seg { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.9); }
+        #timeline-marker { position: absolute; top: -4px; bottom: -4px; width: 2px; background: #00f3ff; box-shadow: 0 0 8px #00f3ff; transition: left .5s linear; z-index: 5; }
+        #timeline-marker::before { content: ""; position: absolute; top: 0; left: -4px; border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 7px solid #00f3ff; }
+        .tl-tick { position: absolute; transform: translateX(-50%); font-size: 11px; color: #94a3b8; font-family: monospace; }
     </style>
 </head>
 <body class="min-h-screen flex flex-col justify-between">
@@ -44,7 +57,12 @@
                     <p class="text-xs text-slate-400">綠建築座位專用燈 - 智慧節能與用電預估分析</p>
                 </div>
             </div>
-            <div class="flex items-center space-x-3">
+            <div class="flex items-center space-x-4">
+                <!-- 連線狀態指示 -->
+                <div class="flex items-center space-x-2" title="ESP32 BLE 連線狀態">
+                    <span id="conn-dot" class="w-3 h-3 rounded-full bg-slate-600 transition-all"></span>
+                    <span id="conn-text" class="text-xs text-slate-400 hidden sm:inline">未連線</span>
+                </div>
                 <button id="connect-btn" onclick="toggleConnection()" class="px-5 py-2.5 rounded-xl font-cyber text-xs sm:text-sm font-bold bg-gradient-to-r from-cyan-500 to-blue-600 text-black hover:scale-105 transition-all shadow-neon-cyan">
                     連線 ESP32 BLE
                 </button>
@@ -55,7 +73,7 @@
     <!-- Main 內容區域 -->
     <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 grid grid-cols-1 lg:grid-cols-12 gap-8">
 
-        <!-- 左側面板：燈光控制、排程測試與預估消耗試算 -->
+        <!-- 左側面板 -->
         <div class="lg:col-span-7 space-y-8">
 
             <!-- 燈光與控制面板 -->
@@ -72,14 +90,33 @@
                 </div>
 
                 <div class="space-y-6">
+                    <!-- 燈光預覽 -->
+                    <div class="flex items-center space-x-6 bg-slate-950/70 border border-slate-800 rounded-xl p-5">
+                        <div class="w-28 h-28 flex items-center justify-center">
+                            <div id="bulb"></div>
+                        </div>
+                        <div class="space-y-1 text-sm">
+                            <div class="text-xs text-slate-400">燈光預覽（依實際輸出亮度）</div>
+                            <div class="font-cyber font-bold text-lg text-cyan-400" id="bulb-pct">100%</div>
+                            <div class="text-xs text-slate-300">輸出 RGB：<span id="bulb-rgb" class="font-mono text-slate-100">255, 180, 100</span></div>
+                            <div class="text-xs text-slate-300">控制模式：<span id="bulb-mode" class="font-bold text-emerald-400">手動</span></div>
+                        </div>
+                    </div>
+
+                    <!-- 手動控制（排程模式下停用） -->
                     <div>
-                        <label class="block text-xs font-cyber text-slate-300 mb-2">手動 RGB 顏色與亮度微調</label>
-                        <div class="flex items-center space-x-4">
-                            <!-- 預設 #ffb464 = RGB(255,180,100)，與 ESP32 預設顏色一致 -->
+                        <div class="flex items-center justify-between mb-2">
+                            <label class="block text-xs font-cyber text-slate-300">手動 RGB 顏色與亮度微調</label>
+                            <span id="lock-note" class="hidden text-xs text-amber-400 flex items-center space-x-1">
+                                <i data-lucide="lock" class="w-3.5 h-3.5"></i>
+                                <span>排程模式中，手動控制已停用</span>
+                            </span>
+                        </div>
+                        <div id="manual-controls" class="flex items-center space-x-4">
                             <input type="color" id="main-color-picker" value="#ffb464" oninput="onColorPickerChange(this.value)" class="w-14 h-12 bg-slate-900 border border-slate-700 rounded-xl cursor-pointer p-1">
                             <div class="flex-1">
                                 <div class="flex justify-between text-xs text-slate-400 mb-1">
-                                    <span>手動基準亮度</span>
+                                    <span id="bright-label">手動基準亮度</span>
                                     <span id="bright-val-text" class="text-cyan-400 font-bold">100% (255)</span>
                                 </div>
                                 <input type="range" id="bright-slider" min="0" max="255" value="255" oninput="onBrightnessChange(this.value)" class="w-full">
@@ -96,10 +133,20 @@
                             <span id="current-time-display" class="font-mono text-base text-cyan-400 font-bold">--:--:--</span>
                         </div>
                     </div>
+
+                    <!-- 一日排程色帶 -->
+                    <div>
+                        <div class="flex items-center justify-between mb-2">
+                            <span class="text-xs font-cyber text-slate-300">全日排程時間軸</span>
+                            <span class="text-xs text-slate-500">色塊亮度 = 排程亮度，青色線 = 目前時間</span>
+                        </div>
+                        <div id="timeline-bar"><div id="timeline-marker" style="left:0%"></div></div>
+                        <div id="timeline-ticks" class="relative h-5 mt-1"></div>
+                    </div>
                 </div>
             </section>
 
-            <!-- 專題示範／測試時間快轉控制台 -->
+            <!-- 專題測試：模擬時間快轉控制台 -->
             <section class="glass-card p-6 shadow-glow-panel border-cyan-500/30 bg-cyan-950/20">
                 <h2 class="font-cyber font-bold text-md text-cyan-300 mb-3 flex items-center space-x-2">
                     <i data-lucide="clock" class="w-5 h-5"></i>
@@ -113,15 +160,15 @@
                         <input type="range" id="time-slider" min="0" max="1439" value="480" oninput="onSimTimeChange(this.value)" class="w-full accent-cyan-400">
                     </div>
                     <div class="grid grid-cols-4 gap-2 pt-1">
-                        <button onclick="setTestTime(7, 0)" class="px-2 py-1 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-lg text-xs text-slate-300">07:00 晨光</button>
-                        <button onclick="setTestTime(10, 0)" class="px-2 py-1 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-lg text-xs text-slate-300">10:00 白光</button>
-                        <button onclick="setTestTime(14, 0)" class="px-2 py-1 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-lg text-xs text-slate-300">14:00 日光</button>
-                        <button onclick="useRealTime()" class="px-2 py-1 bg-cyan-950 hover:bg-cyan-900 border border-cyan-700 rounded-lg text-xs text-cyan-300 font-bold">真實時間</button>
+                        <button onclick="setTestTime(7, 0)" class="px-2 py-1.5 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-lg text-xs text-slate-300">07:00 晨光</button>
+                        <button onclick="setTestTime(10, 0)" class="px-2 py-1.5 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-lg text-xs text-slate-300">10:00 白光</button>
+                        <button onclick="setTestTime(14, 0)" class="px-2 py-1.5 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-lg text-xs text-slate-300">14:00 日光</button>
+                        <button onclick="useRealTime()" class="px-2 py-1.5 bg-cyan-950 hover:bg-cyan-900 border border-cyan-700 rounded-lg text-xs text-cyan-300 font-bold">真實時間</button>
                     </div>
                 </div>
             </section>
 
-            <!-- 10分鐘、30分鐘、1小時 預估消耗與電費試算面板 -->
+            <!-- 不同時段預估用電與電費試算 -->
             <section class="glass-card p-6 shadow-glow-panel border-emerald-500/30">
                 <h2 class="font-cyber font-bold text-lg text-emerald-400 mb-4 flex items-center space-x-2">
                     <i data-lucide="calculator" class="w-5 h-5"></i>
@@ -129,40 +176,108 @@
                 </h2>
                 <div class="grid grid-cols-3 gap-3 text-center">
                     <div class="bg-slate-900/60 p-3 rounded-xl border border-slate-800">
-                        <span class="text-[11px] text-slate-400 block mb-1">⏱️ 10 分鐘</span>
+                        <span class="text-xs text-slate-400 block mb-1">10 分鐘</span>
                         <span id="est-10m-kwh" class="font-cyber font-bold text-sm text-emerald-400 block">0.0000 kWh</span>
                         <span id="est-10m-cost" class="text-xs text-yellow-400 font-bold">$0.00 NTD</span>
                     </div>
                     <div class="bg-slate-900/60 p-3 rounded-xl border border-slate-800">
-                        <span class="text-[11px] text-slate-400 block mb-1">⏱️ 30 分鐘</span>
+                        <span class="text-xs text-slate-400 block mb-1">30 分鐘</span>
                         <span id="est-30m-kwh" class="font-cyber font-bold text-sm text-emerald-400 block">0.0000 kWh</span>
                         <span id="est-30m-cost" class="text-xs text-yellow-400 font-bold">$0.00 NTD</span>
                     </div>
                     <div class="bg-slate-900/60 p-3 rounded-xl border border-slate-800">
-                        <span class="text-[11px] text-slate-400 block mb-1">⏱️ 1 小時</span>
+                        <span class="text-xs text-slate-400 block mb-1">1 小時</span>
                         <span id="est-1h-kwh" class="font-cyber font-bold text-sm text-emerald-400 block">0.0000 kWh</span>
                         <span id="est-1h-cost" class="text-xs text-yellow-400 font-bold">$0.00 NTD</span>
                     </div>
                 </div>
-                <p class="text-[11px] text-slate-500 mt-3">功率 = 1.8W × 網頁亮度 × 環境反向係數 × 旋鈕係數（未連線時環境與旋鈕係數視為 100%）</p>
+                <p class="text-xs text-slate-500 mt-3">功率 = 1.8W × 網頁亮度 × 環境反向係數 × 旋鈕係數（未連線時環境與旋鈕係數視為 100%）</p>
+            </section>
+
+            <!-- 節能效益比較 -->
+            <section class="glass-card p-6 shadow-glow-panel border-emerald-500/30">
+                <h2 class="font-cyber font-bold text-lg text-emerald-400 mb-4 flex items-center space-x-2">
+                    <i data-lucide="leaf" class="w-5 h-5"></i>
+                    <span>節能效益比較</span>
+                </h2>
+
+                <div class="flex items-end justify-between mb-4">
+                    <div>
+                        <span class="text-xs text-slate-400 block">相較於全亮度，目前節省</span>
+                        <span id="sv-percent" class="font-cyber font-black text-4xl text-emerald-400">0%</span>
+                    </div>
+                    <span class="text-xs text-slate-500 text-right">全亮度基準 1.8W<br>vs. 目前實際功率</span>
+                </div>
+
+                <div class="space-y-3">
+                    <div>
+                        <div class="flex justify-between text-xs text-slate-300 mb-1"><span>全亮度（無智慧調光）</span><span id="sv-base-w" class="font-mono">1.80 W</span></div>
+                        <div class="h-3 bg-slate-900 rounded-full overflow-hidden"><div id="sv-base-bar" class="h-full bg-slate-500 rounded-full" style="width:100%"></div></div>
+                    </div>
+                    <div>
+                        <div class="flex justify-between text-xs text-slate-300 mb-1"><span>目前實際（排程 + LDR + 旋鈕）</span><span id="sv-actual-w" class="font-mono">0.00 W</span></div>
+                        <div class="h-3 bg-slate-900 rounded-full overflow-hidden"><div id="sv-actual-bar" class="h-full bg-gradient-to-r from-emerald-500 to-cyan-400 rounded-full transition-all duration-500" style="width:0%"></div></div>
+                    </div>
+                </div>
+
+                <div class="mt-6 pt-5 border-t border-slate-800">
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="text-xs font-cyber text-slate-300">每月預估（依目前功率持續使用）</span>
+                        <span class="text-xs text-slate-300">每天使用 <strong id="hours-label" class="text-cyan-400">8</strong> 小時 × 30 天</span>
+                    </div>
+                    <input type="range" id="hours-slider" min="1" max="24" value="8" oninput="document.getElementById('hours-label').textContent = this.value" class="w-full accent-cyan-400 mb-4">
+                    <div class="grid grid-cols-3 gap-3 text-center">
+                        <div class="bg-slate-900/60 p-3 rounded-xl border border-slate-800">
+                            <span class="text-xs text-slate-400 block mb-1">全亮度</span>
+                            <span id="mo-base-kwh" class="font-cyber font-bold text-sm text-slate-300 block">0.00 kWh</span>
+                            <span id="mo-base-cost" class="text-xs text-slate-400 font-bold">$0.00</span>
+                        </div>
+                        <div class="bg-slate-900/60 p-3 rounded-xl border border-slate-800">
+                            <span class="text-xs text-slate-400 block mb-1">實際</span>
+                            <span id="mo-actual-kwh" class="font-cyber font-bold text-sm text-emerald-400 block">0.00 kWh</span>
+                            <span id="mo-actual-cost" class="text-xs text-yellow-400 font-bold">$0.00</span>
+                        </div>
+                        <div class="bg-emerald-950/40 p-3 rounded-xl border border-emerald-700/50">
+                            <span class="text-xs text-emerald-300 block mb-1">每月省下</span>
+                            <span id="mo-saved-kwh" class="font-cyber font-bold text-sm text-emerald-400 block">0.00 kWh</span>
+                            <span id="mo-saved-cost" class="text-xs text-yellow-400 font-bold">$0.00</span>
+                        </div>
+                    </div>
+                </div>
             </section>
         </div>
 
-        <!-- 右側面板：即時功率、感測器狀態與 Log -->
+        <!-- 右側面板 -->
         <div class="lg:col-span-5 space-y-8">
             <section class="glass-card p-6 shadow-glow-panel border-cyan-500/30">
-                <h2 class="font-cyber font-bold text-lg text-cyan-400 mb-4 flex items-center space-x-2">
-                    <i data-lucide="zap" class="w-5 h-5"></i>
-                    <span>即時功率與累積統計</span>
-                </h2>
+                <div class="flex items-center justify-between mb-4">
+                    <h2 class="font-cyber font-bold text-lg text-cyan-400 flex items-center space-x-2">
+                        <i data-lucide="zap" class="w-5 h-5"></i>
+                        <span>即時功率與累積統計</span>
+                    </h2>
+                    <button onclick="resetAccumulated()" class="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-lg text-xs text-slate-300 flex items-center space-x-1">
+                        <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                        <span>重設累積</span>
+                    </button>
+                </div>
                 <div class="grid grid-cols-2 gap-4 text-center">
-                    <div class="bg-slate-900/60 p-4 rounded-xl border border-slate-800">
-                        <span class="text-[11px] text-slate-400 block">即時消耗功率</span>
-                        <span id="power-watt" class="font-cyber font-bold text-2xl text-cyan-400">0.0</span> <span class="text-xs text-slate-400">W</span>
+                    <div class="bg-slate-900/60 p-4 rounded-xl border border-slate-800 col-span-2">
+                        <span class="text-xs text-slate-400 block">即時消耗功率</span>
+                        <span id="power-watt" class="font-cyber font-bold text-3xl text-cyan-400">0.0</span> <span class="text-xs text-slate-400">W</span>
                     </div>
                     <div class="bg-slate-900/60 p-4 rounded-xl border border-slate-800">
-                        <span class="text-[11px] text-slate-400 block">長期累積電費</span>
-                        <span id="cost-ntd" class="font-cyber font-bold text-2xl text-yellow-400">$0.00</span> <span class="text-xs text-slate-400">NTD</span>
+                        <span class="text-xs text-slate-400 block">累積用電</span>
+                        <span id="acc-kwh" class="font-cyber font-bold text-lg text-emerald-400">0.000000</span> <span class="text-xs text-slate-400">kWh</span>
+                    </div>
+                    <div class="bg-slate-900/60 p-4 rounded-xl border border-slate-800">
+                        <span class="text-xs text-slate-400 block">累積電費</span>
+                        <span id="cost-ntd" class="font-cyber font-bold text-lg text-yellow-400">$0.0000</span> <span class="text-xs text-slate-400">NTD</span>
+                    </div>
+                    <div class="bg-emerald-950/40 p-4 rounded-xl border border-emerald-700/50 col-span-2">
+                        <span class="text-xs text-emerald-300 block">累計節省（相較全亮度）</span>
+                        <span id="acc-saved-kwh" class="font-cyber font-bold text-lg text-emerald-400">0.000000</span> <span class="text-xs text-slate-400">kWh</span>
+                        <span class="text-slate-600 mx-1">|</span>
+                        <span id="acc-saved-cost" class="font-cyber font-bold text-lg text-yellow-400">$0.0000</span>
                     </div>
                 </div>
             </section>
@@ -183,7 +298,7 @@
                     </div>
                     <div class="bg-slate-900/60 p-3 rounded-xl border border-slate-800 flex justify-between items-center">
                         <span class="text-xs text-slate-300">環境狀態（LDR 反向調光）</span>
-                        <span id="ldr-status" class="text-xs font-bold text-emerald-400">尚未連線</span>
+                        <span id="ldr-status" class="text-xs font-bold text-slate-500">尚未連線</span>
                     </div>
                     <div class="bg-slate-900/60 p-3 rounded-xl border border-slate-800 flex justify-between items-center">
                         <span class="text-xs text-slate-300">燈具實際輸出亮度</span>
@@ -194,7 +309,7 @@
 
             <section class="glass-card p-6">
                 <h2 class="font-cyber font-bold text-xs text-slate-300 mb-2">藍芽通訊 Console Log</h2>
-                <div id="serial-log" class="bg-black/90 border border-slate-800 rounded-xl p-3 h-32 overflow-y-auto font-mono text-[11px] text-cyan-400 space-y-1">
+                <div id="serial-log" class="bg-black/90 border border-slate-800 rounded-xl p-3 h-32 overflow-y-auto font-mono text-xs text-cyan-400 space-y-1">
                     <div>[System] 系統準備就緒。</div>
                 </div>
             </section>
@@ -206,16 +321,29 @@
         const DATA    = "12345678-1234-1234-1234-000000000020";
         const COMMAND = "12345678-1234-1234-1234-000000000030";
 
-        const MAX_POWER_W = 1.8;   // 最大亮度時的假設功率
+        const MAX_POWER_W = 1.8;   // 最大亮度時的假設功率（也是「全亮度」基準）
         const PRICE_PER_KWH = 4.5; // 電價 (NTD/度)
+
+        const $ = (id) => document.getElementById(id);
+        const pad2 = (n) => String(n).padStart(2, '0');
 
         let bleDevice, bleServer, commandChar, dataChar;
         let isScheduleMode = false;
         let isManualTestTime = false;
         let simulatedTotalMinutes = 480;
-        let accumulatedKWh = 0;
         let lastUpdateTime = Date.now();
+
+        // 累積統計
+        let accumulatedKWh = 0;   // 實際用電
+        let baselineKWh = 0;      // 全亮度用電（比較基準）
+
+        // 目前燈光狀態
         let currentBrightnessPct = 100;
+        let currentRGB = { r: 255, g: 180, b: 100 };
+
+        // 手動模式的值（排程模式下不會被覆蓋，切回手動時還原）
+        let manualHex = '#ffb464';
+        let manualBright = 255;
 
         // 來自 ESP32 的感測值（未連線時係數視為 1.0）
         let ldrValue = null;
@@ -237,10 +365,8 @@
 
         lucide.createIcons();
 
-        const pad2 = (n) => String(n).padStart(2, '0');
-
         function appendLog(msg) {
-            const logBox = document.getElementById('serial-log');
+            const logBox = $('serial-log');
             const line = document.createElement('div');
             line.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
             logBox.appendChild(line);
@@ -248,10 +374,30 @@
             logBox.scrollTop = logBox.scrollHeight;
         }
 
+        // ===== 連線狀態顯示 =====
+        function setConnState(connected) {
+            const dot = $('conn-dot');
+            dot.className = 'w-3 h-3 rounded-full transition-all ' +
+                (connected ? 'bg-emerald-400 shadow-[0_0_10px_#34d399]' : 'bg-slate-600');
+            $('conn-text').textContent = connected ? '已連線' : '未連線';
+            $('conn-text').className = 'text-xs hidden sm:inline ' + (connected ? 'text-emerald-400' : 'text-slate-400');
+            $('connect-btn').textContent = connected ? '中斷連線' : '連線 ESP32 BLE';
+
+            const st = $('ldr-status');
+            if (!connected) {
+                st.textContent = '尚未連線';
+                st.className = 'text-xs font-bold text-slate-500';
+            }
+        }
+
         // ===== BLE 連線 =====
         async function toggleConnection() {
             if (bleDevice && bleDevice.gatt.connected) {
                 bleDevice.gatt.disconnect(); // 會觸發 gattserverdisconnected
+                return;
+            }
+            if (!navigator.bluetooth) {
+                appendLog("此瀏覽器不支援 Web Bluetooth，請使用 Chrome／Edge（需 HTTPS 或 localhost）");
                 return;
             }
             try {
@@ -267,7 +413,8 @@
                 dataChar.addEventListener("characteristicvaluechanged", onSensorData);
                 commandChar = await service.getCharacteristic(COMMAND);
 
-                document.getElementById('connect-btn').textContent = "已連線 BLE";
+                setConnState(true);
+                $('ldr-status').textContent = '等待感測資料...';
                 appendLog("BLE 藍牙連線成功！");
                 syncStateToDevice();
             } catch (e) {
@@ -282,20 +429,18 @@
             ldrValue = null;
             potValue = null;
             lastAppliedSlot = null;
-            document.getElementById('connect-btn').textContent = "連線 ESP32 BLE";
-            document.getElementById('ldr-status').textContent = "尚未連線";
+            setConnState(false);
             appendLog("已中斷連線");
         }
 
-        // 連線後把網頁目前狀態同步給 ESP32，避免兩邊預設值不一致
+        // 連線後把網頁目前狀態同步給 ESP32
         function syncStateToDevice() {
             lastAppliedSlot = null;
             if (isScheduleMode) {
                 applySchedule(getCurrentHour());
             } else {
-                const rgb = hexToRgb(document.getElementById('main-color-picker').value);
-                sendCmd(`RGB:${rgb.r},${rgb.g},${rgb.b}`);
-                sendCmd(`BRIGHT:${document.getElementById('bright-slider').value}`);
+                sendCmd(`RGB:${currentRGB.r},${currentRGB.g},${currentRGB.b}`);
+                sendCmd(`BRIGHT:${manualBright}`);
             }
         }
 
@@ -305,8 +450,8 @@
                 const json = JSON.parse(text);
                 if (json.l !== undefined) {
                     ldrValue = json.l;
-                    document.getElementById('ldr-val').textContent = json.l;
-                    const statusEl = document.getElementById('ldr-status');
+                    $('ldr-val').textContent = json.l;
+                    const statusEl = $('ldr-status');
                     if (json.l > 3000) {
                         statusEl.textContent = "光線極亮 ➔ 燈光自動微暗";
                     } else if (json.l < 1000) {
@@ -314,16 +459,17 @@
                     } else {
                         statusEl.textContent = "光線適中 ➔ 智慧穩定調光";
                     }
+                    statusEl.className = 'text-xs font-bold text-emerald-400';
                 }
                 if (json.p !== undefined) {
                     potValue = json.p;
-                    document.getElementById('pot-val').textContent = json.p;
+                    $('pot-val').textContent = json.p;
                 }
             } catch (err) { /* 忽略不完整的封包 */ }
         }
 
         // ===== 指令傳送：合併相同類型指令 + 序列化寫入 + 錯誤處理 =====
-        const pendingCmds = new Map(); // key: "RGB" / "BRIGHT"，只保留最新一筆
+        const pendingCmds = new Map();
         let flushing = false;
 
         function sendCmd(cmd) {
@@ -351,40 +497,71 @@
             }
         }
 
-        // ===== 手動控制 =====
+        // ===== 工具 =====
+        function hexToRgb(hex) {
+            const num = parseInt(hex.replace('#', ''), 16);
+            return { r: (num >> 16) & 255, g: (num >> 8) & 255, b: num & 255 };
+        }
+        function rgbToHex(r, g, b) {
+            return '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
+        }
+
+        // ===== 控制模式切換（手動 / 排程） =====
+        function setControlsLocked(locked) {
+            $('main-color-picker').disabled = locked;
+            $('bright-slider').disabled = locked;
+            $('manual-controls').classList.toggle('locked', locked);
+            $('lock-note').classList.toggle('hidden', !locked);
+            $('bright-label').textContent = locked ? '排程亮度（自動）' : '手動基準亮度';
+            const mode = $('bulb-mode');
+            mode.textContent = locked ? '排程自動' : '手動';
+            mode.className = 'font-bold ' + (locked ? 'text-amber-400' : 'text-emerald-400');
+        }
+
+        function showBrightnessText(val255) {
+            $('bright-val-text').textContent = `${Math.round((val255 / 255) * 100)}% (${val255})`;
+        }
+
+        function restoreManualControls() {
+            currentRGB = hexToRgb(manualHex);
+            currentBrightnessPct = Math.round((manualBright / 255) * 100);
+            $('main-color-picker').value = manualHex;
+            $('bright-slider').value = manualBright;
+            showBrightnessText(manualBright);
+        }
+
         function toggleScheduleMode(enabled) {
             isScheduleMode = enabled;
+            setControlsLocked(enabled);
             if (enabled) {
                 appendLog("已開啟：全日時段智慧自動排程");
                 lastAppliedSlot = null; // 強制重新套用目前時段
                 applySchedule(getCurrentHour());
             } else {
                 appendLog("已切換至：手動控制模式");
-                document.getElementById('schedule-effect-name').textContent = "手動控制模式";
-                // 回到手動值
-                const rgb = hexToRgb(document.getElementById('main-color-picker').value);
-                sendCmd(`RGB:${rgb.r},${rgb.g},${rgb.b}`);
-                onBrightnessChange(document.getElementById('bright-slider').value, true);
+                $('schedule-effect-name').textContent = "手動控制模式";
+                restoreManualControls();
+                sendCmd(`RGB:${currentRGB.r},${currentRGB.g},${currentRGB.b}`);
+                sendCmd(`BRIGHT:${manualBright}`);
             }
+            updatePower();
         }
 
         function onColorPickerChange(hex) {
             if (isScheduleMode) return;
-            const rgb = hexToRgb(hex);
-            sendCmd(`RGB:${rgb.r},${rgb.g},${rgb.b}`);
+            manualHex = hex;
+            currentRGB = hexToRgb(hex);
+            sendCmd(`RGB:${currentRGB.r},${currentRGB.g},${currentRGB.b}`);
+            updatePower();
         }
 
-        function onBrightnessChange(val, force) {
-            if (isScheduleMode && !force) return;
-            val = parseInt(val);
-            currentBrightnessPct = Math.round((val / 255) * 100);
-            document.getElementById('bright-val-text').textContent = `${currentBrightnessPct}% (${val})`;
-            sendCmd(`BRIGHT:${val}`);
-        }
-
-        function hexToRgb(hex) {
-            const num = parseInt(hex.replace('#', ''), 16);
-            return { r: (num >> 16) & 255, g: (num >> 8) & 255, b: num & 255 };
+        function onBrightnessChange(val) {
+            if (isScheduleMode) return;
+            manualBright = parseInt(val);
+            currentBrightnessPct = Math.round((manualBright / 255) * 100);
+            showBrightnessText(manualBright);
+            sendCmd(`BRIGHT:${manualBright}`);
+            updatePower();
         }
 
         // ===== 時間與排程 =====
@@ -400,16 +577,22 @@
             );
         }
 
-        // 只有「時段改變」或「force」時才送出 BLE 指令
+        // 排程模式：UI 每次都同步成目前時段的值；BLE 指令只在時段改變時才送
         function applySchedule(hour) {
             const slot = findSlot(hour);
             if (!slot) return;
-            document.getElementById('schedule-effect-name').textContent = slot.name;
+            $('schedule-effect-name').textContent = slot.name;
             currentBrightnessPct = slot.bright;
+            currentRGB = { r: slot.r, g: slot.g, b: slot.b };
+            const b255 = Math.round(slot.bright * 2.55);
+            $('main-color-picker').value = rgbToHex(slot.r, slot.g, slot.b);
+            $('bright-slider').value = b255;
+            showBrightnessText(b255);
+
             if (slot !== lastAppliedSlot) {
                 lastAppliedSlot = slot;
                 sendCmd(`RGB:${slot.r},${slot.g},${slot.b}`);
-                sendCmd(`BRIGHT:${Math.round(slot.bright * 2.55)}`);
+                sendCmd(`BRIGHT:${b255}`);
                 appendLog(`[排程] 切換至 ${slot.name}`);
             }
         }
@@ -423,7 +606,7 @@
         function setTestTime(hour, minute) {
             isManualTestTime = true;
             simulatedTotalMinutes = hour * 60 + minute;
-            document.getElementById('time-slider').value = simulatedTotalMinutes;
+            $('time-slider').value = simulatedTotalMinutes;
             updateClock();
             appendLog(`[測試] 手動快轉至：${pad2(hour)}:${pad2(minute)}`);
         }
@@ -440,14 +623,46 @@
                 const now = new Date();
                 simulatedTotalMinutes = now.getHours() * 60 + now.getMinutes();
                 seconds = now.getSeconds();
-                document.getElementById('time-slider').value = simulatedTotalMinutes;
+                $('time-slider').value = simulatedTotalMinutes;
             }
             const hours = Math.floor(simulatedTotalMinutes / 60);
             const minutes = simulatedTotalMinutes % 60;
-            document.getElementById('current-time-display').textContent = `${pad2(hours)}:${pad2(minutes)}:${pad2(seconds)}`;
-            document.getElementById('sim-time-label').textContent = `${pad2(hours)}:${pad2(minutes)}`;
+            $('current-time-display').textContent = `${pad2(hours)}:${pad2(minutes)}:${pad2(seconds)}`;
+            $('sim-time-label').textContent = `${pad2(hours)}:${pad2(minutes)}`;
+
+            // 時間軸游標
+            $('timeline-marker').style.left = ((simulatedTotalMinutes + seconds / 60) / 1440 * 100) + '%';
 
             if (isScheduleMode) applySchedule(hours);
+        }
+
+        // ===== 全日排程色帶 =====
+        function buildTimeline() {
+            const bar = $('timeline-bar');
+            const addSeg = (s, from, to) => {
+                const d = document.createElement('div');
+                d.className = 'tl-seg';
+                d.style.left = (from / 24 * 100) + '%';
+                d.style.width = ((to - from) / 24 * 100) + '%';
+                d.style.background = `rgb(${s.r},${s.g},${s.b})`;
+                d.style.opacity = (0.25 + 0.75 * s.bright / 100).toFixed(2);
+                d.title = `${s.name}\n亮度 ${s.bright}%`;
+                d.textContent = s.bright + '%';
+                bar.insertBefore(d, $('timeline-marker'));
+            };
+            scheduleTable.forEach(s => {
+                if (s.start <= s.end) addSeg(s, s.start, s.end);
+                else { addSeg(s, s.start, 24); addSeg(s, 0, s.end); }
+            });
+
+            const ticks = $('timeline-ticks');
+            for (let h = 0; h <= 24; h += 3) {
+                const t = document.createElement('span');
+                t.className = 'tl-tick';
+                t.style.left = (h / 24 * 100) + '%';
+                t.textContent = pad2(h % 24 === 0 && h === 24 ? 24 : h);
+                ticks.appendChild(t);
+            }
         }
 
         // ===== 用電計算 =====
@@ -461,41 +676,88 @@
             return Math.min(Math.max(potValue / 4095, 0), 1);
         }
 
+        function updateBulb(finalRatio) {
+            // 最暗仍保留一點可見度，完全為 0 時才全黑
+            const k = finalRatio <= 0.001 ? 0 : 0.12 + 0.88 * finalRatio;
+            const r = Math.round(currentRGB.r * k);
+            const g = Math.round(currentRGB.g * k);
+            const b = Math.round(currentRGB.b * k);
+            const bulb = $('bulb');
+            bulb.style.background = `radial-gradient(circle at 35% 30%, rgb(${Math.min(255, r + 50)},${Math.min(255, g + 50)},${Math.min(255, b + 50)}) 0%, rgb(${r},${g},${b}) 60%)`;
+            const blur = Math.round(15 + 55 * finalRatio);
+            const spread = Math.round(2 + 14 * finalRatio);
+            const alpha = (0.1 + 0.6 * finalRatio).toFixed(2);
+            bulb.style.boxShadow = `0 0 ${blur}px ${spread}px rgba(${currentRGB.r},${currentRGB.g},${currentRGB.b},${alpha})`;
+            $('bulb-pct').textContent = `${Math.round(finalRatio * 100)}%`;
+            $('bulb-rgb').textContent = `${r}, ${g}, ${b}`;
+        }
+
         function updatePower() {
             const webRatio = currentBrightnessPct / 100;
             const finalRatio = webRatio * getAmbientFactor() * getPotFactor();
             const currentPowerW = MAX_POWER_W * finalRatio;
 
-            document.getElementById('final-ratio').textContent = `${(finalRatio * 100).toFixed(0)}%`;
-            document.getElementById('power-watt').textContent = currentPowerW.toFixed(2);
+            $('final-ratio').textContent = `${(finalRatio * 100).toFixed(0)}%`;
+            $('power-watt').textContent = currentPowerW.toFixed(2);
+            updateBulb(finalRatio);
 
-            // 公式：(功率W / 1000) * (分鐘數 / 60)
-            const estimates = [
-                { id: 'est-10m', min: 10 },
-                { id: 'est-30m', min: 30 },
-                { id: 'est-1h',  min: 60 }
-            ];
-            for (const { id, min } of estimates) {
+            // 10 分鐘 / 30 分鐘 / 1 小時 預估
+            for (const { id, min } of [{ id: 'est-10m', min: 10 }, { id: 'est-30m', min: 30 }, { id: 'est-1h', min: 60 }]) {
                 const kwh = (currentPowerW / 1000) * (min / 60);
-                document.getElementById(`${id}-kwh`).textContent = kwh.toFixed(5) + " kWh";
-                document.getElementById(`${id}-cost`).textContent = `$${(kwh * PRICE_PER_KWH).toFixed(3)} NTD`;
+                $(`${id}-kwh`).textContent = kwh.toFixed(5) + " kWh";
+                $(`${id}-cost`).textContent = `$${(kwh * PRICE_PER_KWH).toFixed(3)} NTD`;
             }
 
-            // 長期累積電費
+            // 節能比較
+            const savedPct = (1 - currentPowerW / MAX_POWER_W) * 100;
+            $('sv-percent').textContent = `${savedPct.toFixed(0)}%`;
+            $('sv-base-w').textContent = `${MAX_POWER_W.toFixed(2)} W`;
+            $('sv-actual-w').textContent = `${currentPowerW.toFixed(2)} W`;
+            $('sv-actual-bar').style.width = (finalRatio * 100).toFixed(1) + '%';
+
+            // 每月預估
+            const hoursPerDay = parseInt($('hours-slider').value);
+            const monthHours = hoursPerDay * 30;
+            const moBase = (MAX_POWER_W / 1000) * monthHours;
+            const moActual = (currentPowerW / 1000) * monthHours;
+            const moSaved = moBase - moActual;
+            $('mo-base-kwh').textContent = moBase.toFixed(2) + " kWh";
+            $('mo-base-cost').textContent = `$${(moBase * PRICE_PER_KWH).toFixed(2)}`;
+            $('mo-actual-kwh').textContent = moActual.toFixed(2) + " kWh";
+            $('mo-actual-cost').textContent = `$${(moActual * PRICE_PER_KWH).toFixed(2)}`;
+            $('mo-saved-kwh').textContent = moSaved.toFixed(2) + " kWh";
+            $('mo-saved-cost').textContent = `$${(moSaved * PRICE_PER_KWH).toFixed(2)}`;
+
+            // 累積統計（實際 vs 全亮度基準）
             const nowTime = Date.now();
             const hoursElapsed = (nowTime - lastUpdateTime) / 3600000;
             lastUpdateTime = nowTime;
             accumulatedKWh += (currentPowerW * hoursElapsed) / 1000;
-            document.getElementById('cost-ntd').textContent = `$${(accumulatedKWh * PRICE_PER_KWH).toFixed(2)}`;
+            baselineKWh += (MAX_POWER_W * hoursElapsed) / 1000;
+            const savedKWh = baselineKWh - accumulatedKWh;
+            $('acc-kwh').textContent = accumulatedKWh.toFixed(6);
+            $('cost-ntd').textContent = `$${(accumulatedKWh * PRICE_PER_KWH).toFixed(4)}`;
+            $('acc-saved-kwh').textContent = savedKWh.toFixed(6);
+            $('acc-saved-cost').textContent = `$${(savedKWh * PRICE_PER_KWH).toFixed(4)}`;
         }
 
+        function resetAccumulated() {
+            accumulatedKWh = 0;
+            baselineKWh = 0;
+            lastUpdateTime = Date.now();
+            updatePower();
+            appendLog("已重設累積統計");
+        }
+
+        // ===== 啟動 =====
+        buildTimeline();
+        setControlsLocked(false);
+        updateClock();
+        updatePower();
         setInterval(() => {
             updateClock();
             updatePower();
         }, 1000);
-
-        updateClock();
-        updatePower();
     </script>
 </body>
 </html>
